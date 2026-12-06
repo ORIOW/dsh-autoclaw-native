@@ -1,0 +1,10 @@
+node_modules/
+tmp/
+.dsh-worktable/
+.DS_Store
+*.log
+
+# 本地工作产物（不进公开仓库，仅本地保留）
+artifacts/
+docs/task-*.md
+docs/handoff-*.md

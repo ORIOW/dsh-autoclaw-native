@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AutoClaw native",
+    "description": "Drive the local AutoClaw desktop agent through its headless app-server backend.",
+    "detail": "docs/DETAIL.md"
+  }
+}

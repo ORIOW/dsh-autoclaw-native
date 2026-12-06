@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AutoClaw 原生驱动",
+    "description": "通过无头 app-server 后端驱动本机的 AutoClaw 桌面智能体。",
+    "detail": "docs/DETAIL.md"
+  }
+}
