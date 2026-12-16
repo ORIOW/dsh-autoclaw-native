@@ -100,6 +100,14 @@ function textOf(node) {
   return (node.children ?? []).map(textOf).join('')
 }
 
+// The slot passes the session's projection hooks; the panel reads the
+// workingDirectory projection to prefill the cwd input.
+const mockProps = {
+  useProjection: (key) => (key === 'workingDirectory' ? 'C:\\session-ws' : undefined),
+  useSession: () => ({ running: false }),
+  sessionId: 'test-session',
+}
+
 test('client.js is a classic script (no import/export statements)', () => {
   assert.doesNotMatch(CODE, /^\s*(import|export)\s/m)
   assert.match(CODE, /window\.__ModuleLoader__\.load\(/)
@@ -137,7 +145,7 @@ test('the panel fetches status and models, then POSTs the selected model', async
   }
   exports.apply(ctx)
   assert.equal(typeof component, 'function')
-  const tree = component()
+  const tree = component(mockProps)
   for (const effect of effects) effect()
   await flush(); await flush()
 
@@ -145,7 +153,7 @@ test('the panel fetches status and models, then POSTs the selected model', async
   const models = calls.filter((c) => c.route.endsWith('/models'))
   assert.equal(statuses.length, 1)
   assert.equal(models.length, 1)
-  assert.equal(stateBox.cwd, 'C:\\work', 'the host cwd is the default')
+  assert.equal(stateBox.cwd, 'C:\\session-ws', 'the session workspace is the default')
   assert.equal(stateBox.model, 'zai_glm-5.3-flash', 'the GUI-selected model is defaulted')
 
   // Drive the send button with a chosen model.
@@ -178,7 +186,7 @@ test('the panel shows the GUI coexistence warning and two channels', async () =>
     effect: (fn) => { fn(); return () => {} },
   }
   exports.apply(ctx)
-  const tree = component()
+  const tree = component(mockProps)
   const warning = findByProp(tree, 'className', 'acn-warning')
   assert.ok(warning, 'the coexistence warning is rendered')
   assert.match(warning.children.join(''), /关闭 AutoClaw GUI/)
@@ -203,17 +211,17 @@ test('the custom dropdown marks the GUI model and selects on click', async () =>
     effect: (fn) => { fn(); return () => {} },
   }
   exports.apply(ctx)
-  component()
+  component(mockProps)
   for (const effect of effects) effect()
   await flush(); await flush()
 
-  assert.equal(findByProp(component(), 'type', 'select'), null, 'no native <select> remains')
-  const trigger = findByProp(component(), 'className', 'acn-dd')
+  assert.equal(findByProp(component(mockProps), 'type', 'select'), null, 'no native <select> remains')
+  const trigger = findByProp(component(mockProps), 'className', 'acn-dd')
   assert.ok(trigger, 'the custom trigger is rendered')
   assert.match(textOf(trigger), /GLM-5.3-Flash/)
 
   trigger.props.onClick()
-  const list = findByProp(component(), 'className', 'acn-dd-list')
+  const list = findByProp(component(mockProps), 'className', 'acn-dd-list')
   assert.ok(list, 'the list opens on trigger click')
   const items = list.children.filter((node) => node?.props?.className === 'acn-dd-item')
   assert.equal(items.length, 3, 'account default plus two GUI models')
@@ -225,7 +233,7 @@ test('the custom dropdown marks the GUI model and selects on click', async () =>
   other.props.onClick()
   assert.equal(stateBox.model, 'zai_auto')
   assert.equal(stateBox.ddOpen, false)
-  assert.equal(findByProp(component(), 'className', 'acn-dd-list'), null, 'the list closes after a pick')
+  assert.equal(findByProp(component(mockProps), 'className', 'acn-dd-list'), null, 'the list closes after a pick')
 })
 
 test('the dropdown closes on an outside click and uses visible token borders', async () => {
@@ -240,14 +248,14 @@ test('the dropdown closes on an outside click and uses visible token borders', a
     effect: (fn) => { fn(); return () => {} },
   }
   exports.apply(ctx)
-  component()
+  component(mockProps)
   for (const effect of effects) effect()
   await flush(); await flush()
 
-  findByProp(component(), 'className', 'acn-dd').props.onClick()
+  findByProp(component(mockProps), 'className', 'acn-dd').props.onClick()
   assert.equal(stateBox.ddOpen, true)
   // The ref lands on the wrapper; simulate the browser attaching the DOM node.
-  const wrapper = findByProp(component(), 'className', 'acn-dd-wrap')
+  const wrapper = findByProp(component(mockProps), 'className', 'acn-dd-wrap')
   wrapper.props.ref.current = { contains: () => false }
   for (const effect of effects) effect()
   const outside = docListeners.get('click')
@@ -293,9 +301,9 @@ test('the manual channel offers a copy-to-GUI checklist', () => {
     effect: (fn) => { fn(); return () => {} },
   }
   exports.apply(ctx)
-  component() // initialise state once
+  component(mockProps) // initialise state once
   stateBox.channel = 'manual'
-  const tree = component()
+  const tree = component(mockProps)
   assert.ok(findByProp(tree, 'className', 'acn-copy'), 'the copy button is rendered')
   assert.equal(findByProp(tree, 'className', 'acn-send'), null, 'no headless send in the manual channel')
 })
