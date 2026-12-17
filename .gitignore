@@ -8,3 +8,9 @@ tmp/
 artifacts/
 docs/task-*.md
 docs/handoff-*.md
+
+# 机器相关本地工具（写死本机绝对路径，不进公开仓库）
+dsh-autoclaw-install.bat
+
+# npm pack 构建产物（本地打包用，不进公开仓库）
+dsh-autoclaw-native-*.tgz
