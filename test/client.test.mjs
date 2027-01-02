@@ -62,6 +62,7 @@ function boot(routeResponses = {}) {
   const window = {
     __ModuleLoader__: { load: (mod) => { loaded = mod } },
     localStorage: { getItem: () => null, setItem: () => {} },
+    innerHeight: 700,
     setInterval: () => 0,
     clearInterval: () => {},
     addEventListener: () => {},
@@ -225,7 +226,7 @@ test('the custom dropdown marks the GUI model and selects on click', async () =>
   assert.ok(list, 'the list opens on trigger click')
   const items = list.children.filter((node) => node?.props?.className === 'acn-dd-item')
   assert.equal(items.length, 3, 'account default plus two GUI models')
-  const guiItem = items.find((item) => textOf(item).includes('Autoclaw GUI中已选中'))
+  const guiItem = items.find((item) => textOf(item).includes('AutoClaw GUI 中已选中'))
   assert.ok(guiItem, 'the GUI-selected model carries the suffix')
   assert.equal(guiItem.props['data-sel'], 'true')
 
@@ -266,18 +267,17 @@ test('the dropdown closes on an outside click and uses visible token borders', a
   assert.match(CODE, /border:\s*1\.5px solid var\(--dsw-alias-border-l3\)/)
   assert.doesNotMatch(CODE, /--dsw-alias-border-secondary/)
   assert.doesNotMatch(CODE, /#[0-9a-fA-F]{3,8}\b/, 'no hard-coded hex colour')
-  assert.deepEqual(
-    CODE.match(/rgba?\([^)]*\)/g) ?? [],
-    ['rgba(0, 0, 0, 0.12)'],
-    'the only literal rgb is the sanctioned dropdown shadow',
-  )
+  assert.deepEqual(CODE.match(/rgba?\([^)]*\)/g) ?? [], [], 'UI-012: no literal rgb, shadow uses --dsw-shadow-lv2')
 })
 
 test('CSS gives the dropdown list a surface and both buttons an outline', () => {
   const listRule = CODE.match(/\.acn-dd-list \{[^}]*\}/)?.[0] ?? ''
   assert.match(listRule, /background:\s*var\(--dsw-alias-bg-layer-2\)/)
   assert.match(listRule, /border:\s*1\.5px solid var\(--dsw-alias-border-l3\)/)
-  assert.match(listRule, /box-shadow:/)
+  assert.match(listRule, /box-shadow:\s*var\(--dsw-shadow-lv2\)/)
+  assert.match(CODE, /\.acn-dd-list\[data-flip='true'\] \{[^}]*bottom:\s*calc\(100% \+ 4px\)/, 'UI-006: flip rule')
+  assert.doesNotMatch(CODE.match(/\.acn-warning \{[^}]*\}/)?.[0] ?? '', /font-size:\s*1\.15em/, 'UI-010: no inflated warning font')
+  assert.match(CODE, /\.acn-chan:focus-visible, \.acn-dd-item:focus-visible/)
 
   const sendRule = CODE.match(/\.acn-send \{[^}]*\}/)?.[0] ?? ''
   const copyRule = CODE.match(/\.acn-copy \{[^}]*\}/)?.[0] ?? ''
@@ -306,4 +306,183 @@ test('the manual channel offers a copy-to-GUI checklist', () => {
   const tree = component(mockProps)
   assert.ok(findByProp(tree, 'className', 'acn-copy'), 'the copy button is rendered')
   assert.equal(findByProp(tree, 'className', 'acn-send'), null, 'no headless send in the manual channel')
+})
+
+test('P1: channel radiogroup and model listbox expose ARIA roles and keyboard paths', async () => {
+  const { exports, effects, stateBox } = boot()
+  let component = null
+  const ctx = {
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      inject: (_name, factory) => { factory(); return () => {} },
+      register: (_spec, value) => { if (!component) component = value; return () => {} },
+    },
+    effect: (fn) => { fn(); return () => {} },
+  }
+  exports.apply(ctx)
+  component(mockProps)
+  for (const effect of effects) effect()
+  await flush(); await flush()
+
+  // UI-001: radiogroup + radio rows with roving tabindex and arrow/Enter/Space.
+  const group = findByProp(component(mockProps), 'role', 'radiogroup')
+  assert.ok(group, 'the channel selector is a radiogroup')
+  const rows = group.children.filter((node) => node?.props?.role === 'radio')
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].props['aria-checked'], 'true')
+  assert.equal(rows[0].props.tabIndex, 0)
+  assert.equal(rows[1].props['aria-checked'], 'false')
+  assert.equal(rows[1].props.tabIndex, -1)
+  const key = (value) => ({ key: value, preventDefault() {} })
+  rows[0].props.onKeyDown(key('ArrowDown'))
+  assert.equal(stateBox.channel, 'manual', 'ArrowDown moves to and selects the next channel')
+  rows[1].props.onKeyDown(key('Enter'))
+  assert.equal(stateBox.channel, 'manual')
+  rows[1].props.onKeyDown(key('ArrowUp'))
+  assert.equal(stateBox.channel, 'app-server', 'ArrowUp wraps back to the first channel')
+  rows[1].props.onKeyDown(key(' '))
+  assert.equal(stateBox.channel, 'manual', 'Space selects the focused row')
+
+  // UI-002: combobox trigger + listbox options with arrow/Enter/Escape.
+  stateBox.channel = 'app-server'
+  const trigger = findByProp(component(mockProps), 'className', 'acn-dd')
+  assert.equal(trigger.props['aria-haspopup'], 'listbox')
+  assert.equal(trigger.props['aria-expanded'], 'false')
+  trigger.props.onKeyDown(key('ArrowDown'))
+  assert.equal(stateBox.ddOpen, true, 'ArrowDown on the trigger opens the list')
+  const list = findByProp(component(mockProps), 'role', 'listbox')
+  assert.ok(list, 'the option list is a listbox')
+  const options = list.children.filter((node) => node?.props?.role === 'option')
+  assert.equal(options.length, 3)
+  assert.equal(options[0].props['aria-selected'], 'false')
+  assert.equal(options[0].props.tabIndex, -1)
+  assert.equal(options[1].props['aria-selected'], 'true')
+  assert.equal(options[1].props.tabIndex, 0, 'the roving tabindex lands on the selected model')
+  list.props.onKeyDown(key('ArrowDown'))
+  assert.equal(stateBox.ddActive, 2, 'ArrowDown moves the highlight')
+  list.props.onKeyDown(key('ArrowUp'))
+  assert.equal(stateBox.ddActive, 1)
+  list.props.onKeyDown(key('Escape'))
+  assert.equal(stateBox.ddOpen, false, 'Escape closes the list')
+  trigger.props.onClick()
+  findByProp(component(mockProps), 'role', 'listbox').props.onKeyDown(key('ArrowDown'))
+  findByProp(component(mockProps), 'role', 'listbox').props.onKeyDown(key('Enter'))
+  assert.equal(stateBox.model, 'zai_auto', 'Enter picks the highlighted option')
+  assert.equal(stateBox.ddOpen, false)
+
+  assert.match(CODE, /\.acn-chan:focus-visible, \.acn-dd-item:focus-visible \{[^}]*outline:\s*2px solid var\(--dsw-alias-brand-primary\)/)
+})
+
+test('P2: error context, error styling, aria-live, answer fold/copy and title tooltip', async () => {
+  const longText = Array.from({ length: 16 }, (_, i) => `第 ${i + 1} 行内容`).join('\n')
+  const { exports, effects, stateBox, React } = boot({
+    '/plugins/dsh-autoclaw-native/ask': { status: 'ok', text: longText },
+  })
+  let panel = null
+  let title = null
+  const ctx = {
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      inject: (_name, factory) => { factory(); return () => {} },
+      register: (_spec, value) => {
+        if (!panel && value !== React && typeof value === 'function') {
+          // first registered component is PanelBody; PanelTitle follows
+          if (!panel) panel = value
+        } else if (!title && typeof value === 'function') title = value
+        return () => {}
+      },
+    },
+    effect: (fn) => { fn(); return () => {} },
+  }
+  exports.apply(ctx)
+  panel(mockProps)
+  for (const effect of effects) effect()
+  await flush(); await flush()
+
+  stateBox.prompt = '任务'
+  stateBox.cwd = 'C:\\work'
+  await findByProp(panel(mockProps), 'className', 'acn-send').props.onClick()
+  await flush()
+
+  const answer = findByProp(panel(mockProps), 'className', 'acn-answer')
+  assert.equal(answer.props['aria-live'], 'polite', 'UI-008: answer is a live region')
+  assert.equal(answer.props.role, 'status')
+  assert.ok(findByProp(panel(mockProps), 'className', 'acn-fold-bar'), 'UI-007: fold bar shown for long answer')
+  assert.ok(findByProp(panel(mockProps), 'className', 'acn-fold-btn'), 'UI-007: fold/copy buttons')
+  assert.match(textOf(findByProp(panel(mockProps), 'className', 'acn-answer-text')), /…/, 'UI-007: preview ellipsis')
+  const foldBtn = findByProp(panel(mockProps), 'className', 'acn-fold-btn')
+  assert.equal(foldBtn.props['aria-expanded'], 'false')
+  foldBtn.props.onClick()
+  assert.equal(stateBox.answerExpanded, true, 'UI-007: toggle expands')
+  assert.equal(findByProp(panel(mockProps), 'className', 'acn-answer-text').children[0], longText)
+
+  // UI-003/004: app-server failure renders in .acn-error, not .acn-answer.
+  const failed = boot({
+    '/plugins/dsh-autoclaw-native/ask': { status: 'error', error: 'backend down' },
+  })
+  let failPanel = null
+  const failCtx = {
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      inject: (_name, factory) => { factory(); return () => {} },
+      register: (_spec, value) => { if (!failPanel) failPanel = value; return () => {} },
+    },
+    effect: (fn) => { fn(); return () => {} },
+  }
+  failed.exports.apply(failCtx)
+  failPanel(mockProps)
+  for (const effect of failed.effects) effect()
+  await flush(); await flush()
+  failed.stateBox.prompt = '任务'
+  failed.stateBox.cwd = 'C:\\work'
+  await findByProp(failPanel(mockProps), 'className', 'acn-send').props.onClick()
+  await flush()
+  const err = findByProp(failPanel(mockProps), 'className', 'acn-error')
+  assert.ok(err, 'UI-004: failure goes through .acn-error')
+  assert.equal(err.props['aria-live'], 'polite', 'UI-008: error is a live region')
+  assert.equal(findByProp(failPanel(mockProps), 'className', 'acn-answer'), null, 'no neutral answer box on failure')
+  assert.match(textOf(err), /任务执行失败.*backend down.*请检查/, 'UI-003: what / why / next step')
+
+  // UI-009: tooltip-only discoverability on the title.
+  const titleTree = title()
+  assert.equal(titleTree.props.title, '点击刷新状态')
+  assert.equal(titleTree.props.className, 'acn-title-refresh')
+})
+
+test('P2: empty catalog note and dropdown flip near viewport bottom', async () => {
+  const { exports, effects, stateBox, React } = boot({
+    '/plugins/dsh-autoclaw-native/models': { models: [], selectedModelId: null },
+  })
+  let panel = null
+  const ctx = {
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      inject: (_name, factory) => { factory(); return () => {} },
+      register: (_spec, value) => { if (!panel && typeof value === 'function') panel = value; return () => {} },
+    },
+    effect: (fn) => { fn(); return () => {} },
+  }
+  exports.apply(ctx)
+  panel(mockProps)
+  for (const effect of effects) effect()
+  await flush(); await flush()
+
+  const trigger = findByProp(panel(mockProps), 'className', 'acn-dd')
+  const listNode = { getBoundingClientRect: () => ({ top: 660, bottom: 690 }) }
+  // UI-006: near the bottom of a 700px viewport the list flips upward.
+  trigger.props.ref.current = listNode
+  trigger.props.onClick()
+  let list = findByProp(panel(mockProps), 'role', 'listbox')
+  assert.equal(list.props['data-flip'], 'true', 'UI-006: flips up near viewport bottom')
+  assert.ok(findByProp(list, 'className', 'acn-dd-empty'), 'UI-011: empty catalog note')
+  assert.match(textOf(findByProp(list, 'className', 'acn-dd-empty')), /GUI 模型目录为空/)
+
+  // Far from the bottom it stays below.
+  list.props.onKeyDown({ key: 'Escape', preventDefault() {} })
+  trigger.props.ref.current = { getBoundingClientRect: () => ({ top: 100, bottom: 130 }) }
+  trigger.props.onClick()
+  list = findByProp(panel(mockProps), 'role', 'listbox')
+  assert.equal(list.props['data-flip'], 'false', 'UI-006: opens downward with room below')
+  void React
+  void stateBox
 })
