@@ -14,3 +14,4 @@ dsh-autoclaw-install.bat
 
 # npm pack 构建产物（本地打包用，不进公开仓库）
 dsh-autoclaw-native-*.tgz
+docs/ui-review-*.md
